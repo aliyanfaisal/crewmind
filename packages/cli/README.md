@@ -12,7 +12,9 @@ GitHub syncs code. Crewmind syncs the _why_: decisions, constraints and in-fligh
 
 ## Status
 
-This version only contains the CLI skeleton (`crewmind --version`, `crewmind status`). Follow development for the first usable release.
+Git storage and sync are in progress. Available commands: `init`, `note`, `sync`, `status`, `decisions` and `show`. Notes are **not encrypted** until encryption ships, which is required before the first release, so only use Crewmind on a private, throwaway test repository.
+
+See the [usage guide](https://github.com/aliyanfaisal/crewmind/blob/main/guide/USAGE.md) for details.
 
 Requires Node.js ≥ 22.13.
 
