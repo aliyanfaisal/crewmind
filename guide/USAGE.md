@@ -91,6 +91,10 @@ Lists your team's active decisions, newest first, with id, date and title. Decis
 
 Shows one note in full: type, title, author, date, scope, commit, files, tags, what it replaces and what replaces it, then the body. You can give the full id or its first few characters (at least 4). Notes still in your outbox are found too and marked as not shared yet.
 
+### `crewmind reindex`
+
+Rebuilds the local index from the team memory, reading and validating every note again. Notes in your outbox are kept. Use it if the index seems out of date or damaged. It fetches first when the remote is reachable, and otherwise rebuilds from the local copy with a warning.
+
 ## How sharing works
 
 Notes about code that only exists on your machine are noise for your team, and may describe work you later throw away. So a note is held until the code it describes reaches the remote:
@@ -132,7 +136,6 @@ Add `--debug` to any command to print a stack trace with the error.
 
 These commands are planned and may change before release.
 
-- `reindex`: rebuild the local index from the team memory (M2)
 - `review`, `history`, `supersede`, `retract`, `log --sent`: drafts, secret scanning and the note lifecycle (M3)
 - `context`: the most relevant notes for a task (M4)
 - `setup`, `mcp`, `hook`: integration with Claude Code, Cursor and Windsurf (M5)

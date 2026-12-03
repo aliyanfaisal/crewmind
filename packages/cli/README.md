@@ -12,7 +12,7 @@ GitHub syncs code. Crewmind syncs the _why_: decisions, constraints and in-fligh
 
 ## Status
 
-Git storage and sync are in progress. Available commands: `init`, `note`, `sync`, `status`, `decisions` and `show`. Notes are **not encrypted** until encryption ships, which is required before the first release, so only use Crewmind on a private, throwaway test repository.
+Git storage and sync are in progress. Available commands: `init`, `note`, `sync`, `status`, `decisions`, `show` and `reindex`. Notes are **not encrypted** until encryption ships, which is required before the first release, so only use Crewmind on a private, throwaway test repository.
 
 See the [usage guide](https://github.com/aliyanfaisal/crewmind/blob/main/guide/USAGE.md) for details.
 
