@@ -189,6 +189,32 @@ export class Store {
       .map(parseRow);
   }
 
+  /** Records whose id starts with `prefix` (case-insensitive), at most `limit`. */
+  findByPrefix(prefix: string, limit = 2): ContextRecord[] {
+    // ULIDs are Crockford base32, so a valid prefix has no LIKE wildcards to escape.
+    if (!/^[0-9A-Za-z]+$/.test(prefix)) return [];
+    return this.db
+      .prepare('SELECT json FROM records WHERE id LIKE ? ORDER BY id LIMIT ?')
+      .all(`${prefix.toUpperCase()}%`, limit)
+      .map(parseRow);
+  }
+
+  /** Ids of indexed records that replace `id`, oldest first. */
+  supersededBy(id: string): string[] {
+    return this.db
+      .prepare('SELECT id FROM records WHERE supersedes = ? ORDER BY created_at, id')
+      .all(id)
+      .map((row) => row.id as string);
+  }
+
+  /** Ids that some indexed record supersedes. */
+  supersededIds(): Set<string> {
+    const rows = this.db
+      .prepare('SELECT DISTINCT supersedes FROM records WHERE supersedes IS NOT NULL')
+      .all();
+    return new Set(rows.map((row) => row.supersedes as string));
+  }
+
   deleteRecord(id: string): void {
     this.db.prepare('DELETE FROM records WHERE id = ?').run(id);
   }

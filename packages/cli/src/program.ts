@@ -3,12 +3,15 @@ import { join } from 'node:path';
 import { RecordType } from '@crewmind/core';
 import { Command, Option } from 'commander';
 import pkg from '../package.json' with { type: 'json' };
+import { runDecisions, runShow } from './commands/browse.js';
 import { runInit } from './commands/init.js';
 import { type NoteOptions, runNote } from './commands/note.js';
 import { runStatus } from './commands/status.js';
 import { runSync } from './commands/sync.js';
+import { clean, cleanBlock } from './display.js';
 import { findRepoRoot } from './git/repo.js';
 import { readRepoConfig } from './project.js';
+import type { DroppedFile } from './store/index-memory.js';
 
 export interface ProgramIO {
   out: (text: string) => void;
@@ -40,6 +43,13 @@ export function createProgram(io: ProgramIO = defaultIO()): Command {
     .version(pkg.version, '-v, --version')
     .configureOutput({ writeOut: io.out, writeErr: io.err })
     .showHelpAfterError();
+
+  const warnDropped = (dropped: DroppedFile[]) => {
+    if (dropped.length === 0) return;
+    const n = `${dropped.length} note${dropped.length === 1 ? '' : 's'}`;
+    io.err(`⚠ Ignored ${n} that failed validation:\n`);
+    for (const d of dropped) io.err(`  ${clean(d.path)}: ${clean(d.reason)}\n`);
+  };
 
   program
     .command('init')
@@ -101,10 +111,57 @@ export function createProgram(io: ProgramIO = defaultIO()): Command {
       if (r.held > 0) {
         io.out(`  ${plural(r.held)} waiting for your push (see \`crewmind status\`).\n`);
       }
-      if (r.dropped.length > 0) {
-        io.err(`⚠ Ignored ${plural(r.dropped.length)} that failed validation:\n`);
-        for (const d of r.dropped) io.err(`  ${d.path}: ${d.reason}\n`);
+      warnDropped(r.dropped);
+    });
+
+  program
+    .command('decisions')
+    .description("List your team's active decisions, newest first")
+    .option('--all', 'list every note, including other types and superseded ones')
+    .action(async (opts: { all?: boolean }) => {
+      const r = await runDecisions({ cwd: io.cwd, dataDir: io.dataDir, all: opts.all });
+      warnDropped(r.dropped);
+      if (r.records.length === 0) {
+        io.out(
+          r.hidden > 0
+            ? `No active decisions. ${r.hidden} other note${r.hidden === 1 ? '' : 's'}: crewmind decisions --all\n`
+            : 'No notes yet. Write one: crewmind note --type decision "…"  (run `crewmind sync` to fetch the team\'s)\n',
+        );
+        return;
       }
+      for (const { record: rec, superseded } of r.records) {
+        const kind = opts.all ? `${rec.type.padEnd(10)}  ` : '';
+        const marks = [rec.branch ? `[${clean(rec.branch)}]` : '', superseded ? '(superseded)' : '']
+          .filter(Boolean)
+          .join(' ');
+        io.out(
+          `${rec.id}  ${rec.createdAt.slice(0, 10)}  ${kind}${clean(rec.title)}${marks ? `  ${marks}` : ''}\n`,
+        );
+      }
+      if (!opts.all && r.hidden > 0) {
+        io.out(`\n${r.hidden} more (other types or superseded): crewmind decisions --all\n`);
+      }
+    });
+
+  program
+    .command('show')
+    .description('Show one note in full')
+    .argument('<id>', 'note id, or its first few characters')
+    .action(async (id: string) => {
+      const r = await runShow({ cwd: io.cwd, dataDir: io.dataDir, id });
+      warnDropped(r.dropped);
+      const rec = r.record;
+      const where = rec.scope === 'branch' ? `branch ${clean(rec.branch ?? '?')}` : 'project';
+      const lines = [
+        `${rec.type} ${rec.id}${r.queued ? '  (queued on this machine, not shared yet)' : ''}`,
+        clean(rec.title),
+        `by ${rec.author} · ${rec.createdAt} · ${where}${rec.commit ? ` · commit ${rec.commit.slice(0, 12)}` : ''}`,
+      ];
+      if (rec.files.length > 0) lines.push(`files: ${rec.files.map(clean).join(', ')}`);
+      if (rec.tags.length > 0) lines.push(`tags: ${rec.tags.join(', ')}`);
+      if (rec.supersedes) lines.push(`replaces: ${rec.supersedes}`);
+      if (r.supersededBy.length > 0) lines.push(`superseded by: ${r.supersededBy.join(', ')}`);
+      io.out(`${lines.join('\n')}\n\n${cleanBlock(rec.body)}\n`);
     });
 
   program

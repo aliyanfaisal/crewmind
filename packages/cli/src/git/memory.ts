@@ -13,6 +13,11 @@ export async function fetchMemory(gitDir: string): Promise<string | null> {
   return resolveRef(gitDir, MEMORY_REF);
 }
 
+/** The memory head already in the cache (no network), or null if none was fetched yet. */
+export function localMemoryHead(gitDir: string): Promise<string | null> {
+  return resolveRef(gitDir, MEMORY_REF);
+}
+
 async function resolveRef(gitDir: string, ref: string): Promise<string | null> {
   try {
     return (
