@@ -6,6 +6,7 @@ import pkg from '../package.json' with { type: 'json' };
 import { runDecisions, runShow } from './commands/browse.js';
 import { runInit } from './commands/init.js';
 import { type NoteOptions, runNote } from './commands/note.js';
+import { runReindex } from './commands/reindex.js';
 import { runStatus } from './commands/status.js';
 import { runSync } from './commands/sync.js';
 import { clean, cleanBlock } from './display.js';
@@ -162,6 +163,16 @@ export function createProgram(io: ProgramIO = defaultIO()): Command {
       if (rec.supersedes) lines.push(`replaces: ${rec.supersedes}`);
       if (r.supersededBy.length > 0) lines.push(`superseded by: ${r.supersededBy.join(', ')}`);
       io.out(`${lines.join('\n')}\n\n${cleanBlock(rec.body)}\n`);
+    });
+
+  program
+    .command('reindex')
+    .description('Rebuild the local index from the team memory (keeps unsent notes)')
+    .action(async () => {
+      const r = await runReindex({ cwd: io.cwd, dataDir: io.dataDir });
+      if (r.offline) io.err("⚠ Couldn't reach the remote; rebuilt from the local copy.\n");
+      warnDropped(r.dropped);
+      io.out(`✓ Reindexed ${r.records} note${r.records === 1 ? '' : 's'}.\n`);
     });
 
   program
