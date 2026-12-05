@@ -1,5 +1,5 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { RepoConfig } from '@crewmind/core';
 import { CrewmindError } from './errors.js';
 import { runGit } from './git/exec.js';
@@ -17,15 +17,37 @@ function configFile(repoRoot: string): string {
   return join(repoRoot, CONFIG_DIR, 'config.json');
 }
 
-/** The repo's Crewmind config, or null when the repo isn't set up yet. */
-export async function readRepoConfig(repoRoot: string): Promise<RepoConfig | null> {
-  let raw: string;
+/** The main checkout's root when `repoRoot` is a linked worktree, else null. */
+async function mainWorktree(repoRoot: string): Promise<string | null> {
+  const common = resolve(
+    repoRoot,
+    (await runGit(['rev-parse', '--git-common-dir'], { cwd: repoRoot })).trim(),
+  );
+  if (basename(common) !== '.git') return null;
+  const main = dirname(common);
+  return resolve(main) === resolve(repoRoot) ? null : main;
+}
+
+async function readConfigText(repoRoot: string): Promise<string | null> {
   try {
-    raw = await readFile(configFile(repoRoot), 'utf8');
+    return await readFile(configFile(repoRoot), 'utf8');
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw e;
   }
+}
+
+/**
+ * The repo's Crewmind config, or null when the repo isn't set up yet. A linked worktree
+ * (often where AI agents run) has no `.crewmind/` of its own, so it uses the main checkout's.
+ */
+export async function readRepoConfig(repoRoot: string): Promise<RepoConfig | null> {
+  let raw = await readConfigText(repoRoot);
+  if (raw === null) {
+    const main = await mainWorktree(repoRoot);
+    raw = main ? await readConfigText(main) : null;
+  }
+  if (raw === null) return null;
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
