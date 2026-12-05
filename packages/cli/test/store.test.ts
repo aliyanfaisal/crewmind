@@ -117,6 +117,79 @@ describe('outbox', () => {
   });
 });
 
+describe('drafts', () => {
+  it('adds, lists oldest first and gets drafts with their session', () => {
+    const a = rec();
+    const b = rec();
+    store.addDraft(a, { session: 's_1' });
+    store.addDraft(b);
+    expect(store.drafts().map((d) => d.record.id)).toEqual([a.id, b.id]);
+    expect(store.getDraft(a.id)).toMatchObject({ record: a, session: 's_1' });
+    expect(store.getDraft(b.id)).toMatchObject({ record: b, session: null });
+    expect(store.getDraft(newId())).toBeNull();
+  });
+
+  it('rejects invalid drafts and duplicates', () => {
+    expect(() => store.addDraft(rec({ body: 'too short' }))).toThrow();
+    const r = rec();
+    store.addDraft(r);
+    expect(() => store.addDraft(r)).toThrow();
+    expect(store.drafts()).toHaveLength(1);
+  });
+
+  it('updates a draft in place (edit or redact) but not its id', () => {
+    const r = rec();
+    store.addDraft(r, { session: 's_1' });
+    const edited = { ...r, body: 'We picked advisory locks over SKIP LOCKED: [REDACTED] is tiny.' };
+    store.updateDraft(edited);
+    expect(store.getDraft(r.id)).toMatchObject({ record: edited, session: 's_1' });
+    expect(() => store.updateDraft(rec())).toThrow(/no draft/);
+    expect(() => store.updateDraft({ ...r, body: 'short' })).toThrow();
+    expect(store.getDraft(r.id)?.record).toEqual(edited);
+  });
+
+  it('counts drafts per session for the 5-per-session guardrail', () => {
+    for (let i = 0; i < 3; i++) store.addDraft(rec(), { session: 's_1' });
+    store.addDraft(rec(), { session: 's_2' });
+    store.addDraft(rec());
+    expect(store.countSessionDrafts('s_1')).toBe(3);
+    expect(store.countSessionDrafts('s_2')).toBe(1);
+    expect(store.countSessionDrafts('s_none')).toBe(0);
+  });
+
+  it('discards a draft', () => {
+    const r = rec();
+    store.addDraft(r);
+    store.discardDraft(r.id);
+    expect(store.drafts()).toHaveLength(0);
+    expect(store.outbox()).toHaveLength(0);
+  });
+
+  it('approving moves a draft to the outbox with the anchor from approval time', () => {
+    const r = rec();
+    store.addDraft(r);
+    expect(store.approveDraft(r.id, { branch: 'feat/x', head: 'abc1234' })).toEqual(r);
+    expect(store.drafts()).toHaveLength(0);
+    expect(store.outbox()[0]).toMatchObject({ record: r, branch: 'feat/x', head: 'abc1234' });
+    expect(() => store.approveDraft(r.id)).toThrow(/no draft/);
+  });
+
+  it('approval is atomic: a failed enqueue keeps the draft', () => {
+    const r = rec();
+    store.enqueue(r);
+    store.addDraft(r);
+    expect(() => store.approveDraft(r.id)).toThrow();
+    expect(store.getDraft(r.id)?.record).toEqual(r);
+    expect(store.outbox()).toHaveLength(1);
+  });
+
+  it('clearIndex keeps drafts: they exist only on this machine', () => {
+    store.addDraft(rec());
+    store.clearIndex();
+    expect(store.drafts()).toHaveLength(1);
+  });
+});
+
 describe('sync state', () => {
   it('stores the last indexed commit per ref', () => {
     expect(store.getSyncState('refs/crewmind/memory')).toBeNull();
@@ -146,7 +219,7 @@ describe('on disk', () => {
     s1.enqueue(rec());
     s1.close();
     const s2 = Store.open(path);
-    expect(s2.schemaVersion).toBe(1);
+    expect(s2.schemaVersion).toBe(2);
     expect(s2.getRecord(r.id)).toEqual(r);
     expect(s2.outbox()).toHaveLength(1);
     s2.close();
@@ -161,6 +234,24 @@ describe('on disk', () => {
     expect(() => Store.open(path)).toThrow(/newer/);
     // The refused file must be released: renaming an open file fails on Windows.
     renameSync(path, `${path}.moved`);
+  });
+
+  it('upgrades a v1 index without losing the outbox', () => {
+    const path = dbPath(dir, 'p_test');
+    const r = rec();
+    const s1 = Store.open(path);
+    s1.enqueue(r);
+    s1.close();
+    // Roll the file back to v1, as an older crewmind would have left it.
+    const db = new DatabaseSync(path);
+    db.exec('DROP TABLE drafts; PRAGMA user_version = 1');
+    db.close();
+    const s2 = Store.open(path);
+    expect(s2.schemaVersion).toBe(2);
+    expect(s2.outbox()[0]?.record).toEqual(r);
+    s2.addDraft(rec());
+    expect(s2.drafts()).toHaveLength(1);
+    s2.close();
   });
 
   it('rolls back a failed transaction', () => {

@@ -59,6 +59,17 @@ const MIGRATIONS: readonly string[] = [
     updated_at TEXT NOT NULL
   ) STRICT;
   `,
+  // v2 (M3): drafts wait here for review. They never leave this machine unapproved.
+  `
+  CREATE TABLE drafts (
+    id TEXT PRIMARY KEY,
+    json TEXT NOT NULL,
+    session TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX drafts_session ON drafts(session);
+  `,
 ];
 
 export interface OutboxEntry {
@@ -67,6 +78,14 @@ export interface OutboxEntry {
   branch: string | null;
   head: string | null;
   queuedAt: string;
+}
+
+export interface DraftEntry {
+  record: ContextRecord;
+  /** Agent session that drafted it, for the per-session limit (PLAN §4.6). Null for manual notes. */
+  session: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ListOptions {
@@ -225,10 +244,73 @@ export class Store {
     this.db.prepare('DELETE FROM records WHERE id = ?').run(id);
   }
 
-  /** Empties the rebuildable part of the index (records and sync state). Keeps the outbox. */
+  /** Empties the rebuildable part of the index (records and sync state). Keeps drafts and the outbox. */
   clearIndex(): void {
     this.transaction(() => {
       this.db.exec('DELETE FROM records; DELETE FROM sync_state;');
+    });
+  }
+
+  // --- drafts --------------------------------------------------------------------------
+
+  addDraft(input: ContextRecord, opts: { session?: string } = {}): void {
+    const r = ContextRecord.parse(input);
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        'INSERT INTO drafts (id, json, session, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+      )
+      .run(r.id, JSON.stringify(r), opts.session ?? null, now, now);
+  }
+
+  /** Oldest first, so review follows the order they were drafted. */
+  drafts(): DraftEntry[] {
+    return this.db
+      .prepare(
+        'SELECT json, session, created_at, updated_at FROM drafts ORDER BY created_at, rowid',
+      )
+      .all()
+      .map(parseDraftRow);
+  }
+
+  getDraft(id: string): DraftEntry | null {
+    const row = this.db
+      .prepare('SELECT json, session, created_at, updated_at FROM drafts WHERE id = ?')
+      .get(id);
+    return row ? parseDraftRow(row) : null;
+  }
+
+  /** Replaces a draft's content (edit or redaction). The id picks the draft. */
+  updateDraft(input: ContextRecord): void {
+    const r = ContextRecord.parse(input);
+    const result = this.db
+      .prepare('UPDATE drafts SET json = ?, updated_at = ? WHERE id = ?')
+      .run(JSON.stringify(r), new Date().toISOString(), r.id);
+    if (result.changes === 0) throw new Error(`no draft ${r.id}`);
+  }
+
+  discardDraft(id: string): void {
+    this.db.prepare('DELETE FROM drafts WHERE id = ?').run(id);
+  }
+
+  countSessionDrafts(session: string): number {
+    const row = this.db
+      .prepare('SELECT COUNT(*) AS n FROM drafts WHERE session = ?')
+      .get(session) as { n: number };
+    return row.n;
+  }
+
+  /**
+   * Moves a draft to the outbox in one step. The anchor is the branch and HEAD at
+   * approval time, which the publish gate waits on (D29).
+   */
+  approveDraft(id: string, anchor: { branch?: string; head?: string } = {}): ContextRecord {
+    return this.transaction(() => {
+      const draft = this.getDraft(id);
+      if (!draft) throw new Error(`no draft ${id}`);
+      this.enqueue(draft.record, anchor);
+      this.discardDraft(id);
+      return draft.record;
     });
   }
 
@@ -287,4 +369,13 @@ export class Store {
 
 function parseRow(row: Record<string, unknown>): ContextRecord {
   return ContextRecord.parse(JSON.parse(row.json as string));
+}
+
+function parseDraftRow(row: Record<string, unknown>): DraftEntry {
+  return {
+    record: parseRow(row),
+    session: row.session as string | null,
+    createdAt: row.created_at as string,
+    updatedAt: row.updated_at as string,
+  };
 }
