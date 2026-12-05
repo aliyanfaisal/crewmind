@@ -81,12 +81,18 @@ export class Store {
   static open(path: string): Store {
     if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
     const db = new DatabaseSync(path);
-    // Hooks and the CLI may open the same file at once; wait rather than fail.
-    db.exec('PRAGMA busy_timeout = 5000;');
-    if (path !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
-    const store = new Store(db);
-    store.migrate();
-    return store;
+    try {
+      // Hooks and the CLI may open the same file at once; wait rather than fail.
+      db.exec('PRAGMA busy_timeout = 5000;');
+      if (path !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
+      const store = new Store(db);
+      store.migrate();
+      return store;
+    } catch (e) {
+      // Don't leave the file open (and locked, on Windows) when we refuse it.
+      db.close();
+      throw e;
+    }
   }
 
   close(): void {

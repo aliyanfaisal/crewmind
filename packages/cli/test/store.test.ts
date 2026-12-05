@@ -1,3 +1,4 @@
+import { renameSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -158,6 +159,8 @@ describe('on disk', () => {
     db.exec('PRAGMA user_version = 99');
     db.close();
     expect(() => Store.open(path)).toThrow(/newer/);
+    // The refused file must be released: renaming an open file fails on Windows.
+    renameSync(path, `${path}.moved`);
   });
 
   it('rolls back a failed transaction', () => {
