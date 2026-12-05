@@ -129,6 +129,13 @@ describe('indexMemory', () => {
     const h2 = (
       await runGit([...cacheArgs(cache), 'commit-tree', `${onlyA}^{tree}`, '-p', h1], {
         input: 'rm b',
+        // CI runners have no git identity configured.
+        env: {
+          GIT_AUTHOR_NAME: 't',
+          GIT_AUTHOR_EMAIL: 't@invalid',
+          GIT_COMMITTER_NAME: 't',
+          GIT_COMMITTER_EMAIL: 't@invalid',
+        },
       })
     ).trim();
     const res = await indexMemory(cache, store, h2);
