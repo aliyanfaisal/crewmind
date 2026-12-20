@@ -3,11 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runInit } from '../src/commands/init.js';
-import { runNote } from '../src/commands/note.js';
 import { runStatus } from '../src/commands/status.js';
 import { runSync } from '../src/commands/sync.js';
 import { runGit } from '../src/git/exec.js';
 import { MEMORY_REF } from '../src/git/memory.js';
+import { queueNote as runNote } from './helpers.js';
 
 // Publish gate (D29): a note leaves only once the remote branch has a commit made after it.
 

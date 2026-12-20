@@ -3,12 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runInit } from '../src/commands/init.js';
-import { runNote } from '../src/commands/note.js';
 import { runSync } from '../src/commands/sync.js';
 import { CrewmindError } from '../src/errors.js';
 import { runGit } from '../src/git/exec.js';
 import { MEMORY_REF } from '../src/git/memory.js';
 import { dbPath, Store } from '../src/store/db.js';
+import { queueNote as runNote } from './helpers.js';
 
 vi.setConfig({ testTimeout: 60_000 });
 

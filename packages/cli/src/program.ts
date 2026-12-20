@@ -7,11 +7,13 @@ import { runDecisions, runShow } from './commands/browse.js';
 import { runInit } from './commands/init.js';
 import { type NoteOptions, runNote } from './commands/note.js';
 import { runReindex } from './commands/reindex.js';
+import { type Prompter, type ReviewResult, runReview } from './commands/review.js';
 import { runStatus } from './commands/status.js';
 import { runSync } from './commands/sync.js';
 import { clean, cleanBlock } from './display.js';
 import { findRepoRoot } from './git/repo.js';
 import { readRepoConfig } from './project.js';
+import { terminalPrompter } from './prompter.js';
 import type { DroppedFile } from './store/index-memory.js';
 
 export interface ProgramIO {
@@ -20,6 +22,8 @@ export interface ProgramIO {
   cwd: string;
   /** Crewmind's per-user data folder, normally ~/.crewmind. */
   dataDir: string;
+  /** Asks the review questions. Absent without an interactive terminal. */
+  prompter?: Prompter;
 }
 
 function defaultIO(): ProgramIO {
@@ -29,12 +33,29 @@ function defaultIO(): ProgramIO {
     cwd: process.cwd(),
     // CREWMIND_HOME lets one computer act as two machines when testing.
     dataDir: process.env.CREWMIND_HOME ?? join(homedir(), '.crewmind'),
+    prompter:
+      process.stdin.isTTY && process.stdout.isTTY
+        ? terminalPrompter((text) => process.stdout.write(text))
+        : undefined,
   };
 }
 
 const PLAINTEXT_WARNING =
   '\n⚠ Pre-release: notes are NOT encrypted yet (encryption arrives before the first release).\n' +
   '  Only use Crewmind on a private, throwaway test repository for now.\n';
+
+type NoteFlags = Omit<NoteOptions, 'cwd' | 'dataDir' | 'text'> & { now?: boolean };
+
+function reviewSummary(r: ReviewResult): string {
+  const lines: string[] = [];
+  if (r.sync) lines.push(`✓ Approved and sent ${r.approved.length}.`);
+  else if (r.approved.length > 0) {
+    lines.push(`✓ Approved ${r.approved.length}. Shared after your next code push.`);
+  }
+  if (r.discarded > 0) lines.push(`Discarded ${r.discarded}.`);
+  if (r.remaining > 0) lines.push(`${r.remaining} still waiting for review.`);
+  return `${lines.join('\n') || 'Nothing to review.'}\n`;
+}
 
 /** Builds the CLI. Kept separate from the entry point so tests can run commands in-process. */
 export function createProgram(io: ProgramIO = defaultIO()): Command {
@@ -70,9 +91,14 @@ export function createProgram(io: ProgramIO = defaultIO()): Command {
       );
     });
 
+  const review = async (opts: { id?: string; now?: boolean }) => {
+    const r = await runReview({ ...opts, cwd: io.cwd, dataDir: io.dataDir, prompter: io.prompter });
+    io.out(reviewSummary(r));
+  };
+
   program
     .command('note')
-    .description('Write a note for your team (queued until the next sync)')
+    .description('Draft a note for your team (shared only after you review it)')
     .argument('<text...>', 'what was decided or learned, and why')
     .addOption(
       new Option('-t, --type <type>', 'kind of note').choices(RecordType.options).default('note'),
@@ -81,23 +107,30 @@ export function createProgram(io: ProgramIO = defaultIO()): Command {
     .option('-f, --files <paths...>', 'files or folders this is about')
     .option('--tags <tags...>', 'lowercase tags')
     .option('--supersedes <id>', 'id of the note this replaces')
-    .option('--now', 'send now instead of waiting for your next code push')
-    .action(async (text: string[], opts: Omit<NoteOptions, 'cwd' | 'dataDir' | 'text'>) => {
-      const { record, excluded, sync } = await runNote({
-        ...opts,
+    .option('--now', 'review it now and send it without waiting for your code push')
+    .action(async (text: string[], opts: NoteFlags) => {
+      const { now, ...note } = opts;
+      const { record, excluded, findings } = await runNote({
+        ...note,
         cwd: io.cwd,
         dataDir: io.dataDir,
         text: text.join(' '),
       });
       // These are the user's own arguments, so they are safe to echo back.
       if (excluded.length > 0) io.err(`⚠ Left out excluded paths: ${excluded.join(', ')}\n`);
-      io.out(
-        sync
-          ? `✓ Sent ${record.type} ${record.id}\n  ${record.title}\n`
-          : `✓ Queued ${record.type} ${record.id}\n  ${record.title}\n` +
-              '  It will be shared after you push your next commit on this branch (or use --now).\n',
-      );
+      if (findings.length > 0) {
+        io.err(`⚠ Possible secrets or personal data: ${findings.join(', ')}\n`);
+      }
+      io.out(`✓ Drafted ${record.type} ${record.id}\n  ${record.title}\n`);
+      if (now) await review({ id: record.id, now });
+      else io.out('  Nothing is shared until you approve it: crewmind review\n');
     });
+
+  program
+    .command('review')
+    .description('Approve, edit, redact or discard your drafts')
+    .option('--now', 'send what you approve without waiting for your code push')
+    .action((opts: { now?: boolean }) => review(opts));
 
   program
     .command('sync')
@@ -197,6 +230,10 @@ export function createProgram(io: ProgramIO = defaultIO()): Command {
           `  Notes:   ${s.records} indexed\n`,
       );
       if (s.offline) io.out(`  ⚠ Couldn't reach "${s.remote}"; push state unknown.\n`);
+      if (s.drafts.length > 0) {
+        io.out(`\nWaiting for your review (${s.drafts.length}), run \`crewmind review\`:\n`);
+        for (const n of s.drafts) io.out(`  ${n.id}  ${clean(n.title)}\n`);
+      }
       if (s.ready.length > 0) {
         io.out(`\nReady to send (${s.ready.length}), run \`crewmind sync\`:\n`);
         for (const n of s.ready) io.out(`  ${n.id}  ${n.title}\n`);

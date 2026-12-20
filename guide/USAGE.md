@@ -26,7 +26,9 @@ Limits: the title is at most 200 characters, the body is 40 to 4,000 characters,
 
 **Team memory.** All notes for a repository, stored in the hidden ref `refs/crewmind/memory` on the repository's remote. See [Architecture](ARCHITECTURE.md).
 
-**Outbox.** Notes you have written but not yet shared. They live in your local index until they are sent.
+**Draft.** A note you have written but not approved. It never leaves your machine.
+
+**Outbox.** Approved notes that are not yet shared. They live in your local index until they are sent.
 
 ## Commands
 
@@ -44,7 +46,7 @@ Sets up Crewmind in the current repository. The first person to run it creates t
 
 ### `crewmind note <text...>`
 
-Writes a note and puts it in your outbox.
+Writes a draft. Nothing is shared until you approve it with `crewmind review`.
 
 | Option                   | Description                                                   |
 | ------------------------ | ------------------------------------------------------------- |
@@ -53,7 +55,7 @@ Writes a note and puts it in your outbox.
 | `-f, --files <paths...>` | Files or folders the note is about, relative to the repo root |
 | `--tags <tags...>`       | Lowercase tags (`a-z`, `0-9`, `.`, `_`, `-`)                  |
 | `--supersedes <id>`      | Id of the note this one replaces                              |
-| `--now`                  | Share immediately instead of waiting for your next code push  |
+| `--now`                  | Review it right away, then share without waiting for a push   |
 
 ```sh
 crewmind note --type decision --files src/jobs/ --tags queue postgres \
@@ -61,6 +63,14 @@ crewmind note --type decision --files src/jobs/ --tags queue postgres \
 ```
 
 **Excluded paths.** `--files` entries matching `.env*`, `**/*.pem`, `**/*.key` or `secrets/**` are left out of the note, and you are told which. To exclude more, add `"exclude": ["*.tfvars"]` to `.crewmind/config.json`. This applies to `--files` only, not to the note's text.
+
+### `crewmind review`
+
+Shows each draft exactly as it would be shared, then asks what to do: approve, edit, discard, skip or quit. `--now` sends what you approve without waiting for your code push. It needs an interactive terminal.
+
+If the scanner finds something that looks like a secret or personal data, plain approval is not offered. You can redact it, edit it, or confirm that you want to share it anyway. An override is recorded in `~/.crewmind/logs/overrides.log` with the rule names, never the secret. Editing opens `$VISUAL` or `$EDITOR`: the first line is the title.
+
+The scanner catches common key formats, private keys, tokens, passwords in URLs, emails and phone numbers. It can miss things, so read the draft before you approve it.
 
 ### `crewmind sync`
 
@@ -74,7 +84,7 @@ If the remote can't be reached, your notes stay in the outbox and are sent on th
 
 ### `crewmind status`
 
-Shows the project id, the remote, how many notes are indexed, and every note in your outbox, split into:
+Shows the project id, the remote, how many notes are indexed, the drafts waiting for review, and every note in your outbox, split into:
 
 - **Ready to send:** released by the publish gate; the next `sync` sends them.
 - **Waiting for your push:** the commit they describe isn't on the remote yet.
@@ -101,12 +111,12 @@ Rebuilds the local index from the team memory, reading and validating every note
 
 Notes about code that only exists on your machine are noise for your team, and may describe work you later throw away. So a note is held until the code it describes reaches the remote:
 
-1. When you write a note, Crewmind records your current branch and commit.
+1. When you approve a note, Crewmind records your current branch and commit.
 2. The note waits in your outbox. `crewmind status` lists it under "Waiting for your push".
 3. Once the remote branch contains a commit made after the note, the note is released. The check is read-only and runs whenever Crewmind runs.
 4. The next `crewmind sync` pushes it to the team memory.
 
-To skip the wait, use `crewmind note --now` for a single note, or `crewmind sync --now` for everything in the outbox.
+To skip the wait, use `crewmind note --now` or `crewmind review --now`, or `crewmind sync --now` for everything in the outbox.
 
 ## Testing with two machines on one computer
 
@@ -138,7 +148,7 @@ Add `--debug` to any command to print a stack trace with the error.
 
 These commands are planned and may change before release.
 
-- `review`, `history`, `supersede`, `retract`, `log --sent`: drafts, secret scanning and the note lifecycle (M3)
+- `history`, `supersede`, `retract`, `log --sent`: the rest of the note lifecycle (M3)
 - `context`: the most relevant notes for a task (M4)
 - `setup`, `mcp`, `hook`: integration with Claude Code, Cursor and Windsurf (M5)
 - `join`, `approve`, `remove`, `members`, `recover`: encrypted team membership (M6)

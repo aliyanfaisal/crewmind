@@ -56,6 +56,7 @@ Then, inside any repository that has a remote:
 crewmind init
 crewmind note --type decision \
   "Use advisory locks for the job queue because the table is tiny and SKIP LOCKED adds noise."
+crewmind review     # check the draft and approve it
 git push            # the note is released with your next push
 crewmind sync       # send your notes, receive your team's
 crewmind decisions  # what the team has decided
@@ -66,9 +67,12 @@ crewmind decisions  # what the team has decided
 
 ```text
 $ crewmind note --type decision "Use advisory locks for the job queue because the table is tiny and SKIP LOCKED adds noise."
-✓ Queued decision 01M92XQAHZWJFA8E6BEV9SSBZW
+✓ Drafted decision 01M92XQAHZWJFA8E6BEV9SSBZW
   Use advisory locks for the job queue because the table is tiny and SKIP LOCKED…
-  It will be shared after you push your next commit on this branch (or use --now).
+  Nothing is shared until you approve it: crewmind review
+
+$ crewmind review        # shows the draft, then you choose Approve
+✓ Approved 1. Shared after your next code push.
 
 $ crewmind status
 Crewmind is set up.
@@ -145,7 +149,7 @@ Yes. Offline, notes stay queued and go out on the next successful sync. Linked w
 | Publish gate: notes released with your code                                            |   ✅   |
 | Offline queue and conflict-free concurrent sync                                        |   ✅   |
 | Local SQLite index with `decisions`, `show`, `status` and `reindex`                    |   ✅   |
-| Secret and PII scanner with review before anything is shared                           |   🛠️   |
+| Secret and PII scanner with review before anything is shared                           |   ✅   |
 | Relevance ranking for the task at hand                                                 |   🛠️   |
 | MCP server and hooks for Claude Code, Cursor and Windsurf                              |   🛠️   |
 | End-to-end encryption and signed notes for your team                                   |   🛠️   |
@@ -161,7 +165,8 @@ Yes. Offline, notes stay queued and go out on the next successful sync. Linked w
 | Command                | What it does                                                                    |
 | ---------------------- | ------------------------------------------------------------------------------- |
 | `crewmind init`        | Create or join the team memory for this repository                              |
-| `crewmind note <text>` | Save a note: `decision`, `constraint`, `issue`, `change`, `handoff` or `note`   |
+| `crewmind note <text>` | Draft a note: `decision`, `constraint`, `issue`, `change`, `handoff` or `note`  |
+| `crewmind review`      | Approve, edit, redact or discard drafts before they can be shared               |
 | `crewmind sync`        | Send your released notes and fetch your team's (`--now` skips the publish gate) |
 | `crewmind status`      | Show what is queued, waiting for a push, or synced                              |
 | `crewmind decisions`   | List active decisions (`--all` for every type)                                  |
@@ -172,7 +177,7 @@ The [usage guide](guide/USAGE.md) covers every option and the full sharing workf
 
 ## Roadmap
 
-Planned in order: the privacy pipeline (scanner, redaction, review), local retrieval and ranking, delivery to AI assistants through MCP and hooks, encryption and team membership, and then the Decision Conflict Radar. See [Features](#features) for what is available today.
+Planned in order: local retrieval and ranking, delivery to AI assistants through MCP and hooks, encryption and team membership, and then the Decision Conflict Radar. See [Features](#features) for what is available today.
 
 ## Contributing
 

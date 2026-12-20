@@ -17,7 +17,7 @@ flowchart LR
   subgraph PC["Developer machine"]
     WR["Working repository<br/>(read-only to Crewmind)"]
     CLI[crewmind CLI]
-    DB[("SQLite index<br/>records · outbox · sync state")]
+    DB[("SQLite index<br/>records · drafts · outbox · sync state")]
     BC[("Bare cache<br/>~/.crewmind/repos/&lt;id&gt;.git")]
     CLI -- reads branch, HEAD --> WR
     CLI --- DB
@@ -33,7 +33,7 @@ flowchart LR
 | ----------------- | ------------------------------------ | --------------------------------------------------------------- |
 | Repository config | `<repo>/.crewmind/config.json`       | Project id and remote name. Excluded via `.git/info/exclude`    |
 | Bare cache        | `~/.crewmind/repos/<project-id>.git` | Fetches and pushes the hidden refs. Same remote URL as the repo |
-| Local index       | `~/.crewmind/db/<project-id>.sqlite` | Indexed notes (with full-text search), outbox, sync state       |
+| Local index       | `~/.crewmind/db/<project-id>.sqlite` | Indexed notes (with full-text search), drafts, outbox, sync     |
 | Member id         | `~/.crewmind/config.json`            | This machine's author id (replaced by real identity keys in M6) |
 
 `CREWMIND_HOME` overrides `~/.crewmind`.
@@ -69,11 +69,15 @@ refs/crewmind/memory
 
 Git runs non-interactively (`GIT_TERMINAL_PROMPT=0`) through `execFile`, never a shell. The user's global Git hooks are disabled for cache operations.
 
+## Review
+
+`note` writes a draft to the local index. `review` scans it for secrets and personal data, shows it in full, and only an explicit answer moves it to the outbox.
+
 ## Publish gate
 
 A note waits in the outbox until the code it describes reaches the remote:
 
-1. When a note is written, its branch and the local HEAD are recorded.
+1. When a note is approved, its branch and the local HEAD are recorded.
 2. On each run, Crewmind checks the remote branch read-only: `git ls-remote` from the cache, then `git merge-base --is-ancestor` in the working repository, which changes nothing.
 3. When the remote branch contains a commit made after the note, the note is released and the next sync sends it.
 
@@ -85,9 +89,9 @@ A note waits in the outbox until the code it describes reaches the remote:
 
 ## Packages
 
-| Package          | Depends on                    | Contents                                                                 |
-| ---------------- | ----------------------------- | ------------------------------------------------------------------------ |
-| `@crewmind/core` | `zod`, `ulid`                 | Record schemas, canonical JSON, IDs. No CLI or IO-framework dependencies |
-| `crewmind`       | `@crewmind/core`, `commander` | Commands, Git layer, SQLite store (`node:sqlite`), sync                  |
+| Package          | Depends on                                      | Contents                                                                          |
+| ---------------- | ----------------------------------------------- | --------------------------------------------------------------------------------- |
+| `@crewmind/core` | `zod`, `ulid`                                   | Record schemas, canonical JSON, IDs, scanner. No CLI or IO-framework dependencies |
+| `crewmind`       | `@crewmind/core`, `commander`, `@clack/prompts` | Commands, Git layer, SQLite store (`node:sqlite`), sync                           |
 
 Shared logic that a future hosted service could reuse (schemas, crypto, ranking, the privacy scanner) belongs in `@crewmind/core`.

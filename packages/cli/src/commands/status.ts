@@ -15,6 +15,8 @@ export interface StatusResult {
   projectId: string;
   remote: string;
   records: number;
+  /** Not approved yet: `crewmind review`. */
+  drafts: Array<{ id: string; title: string }>;
   /** Waiting for a push of their branch (D29). */
   held: QueuedNote[];
   /** Released by the gate; the next sync sends them. */
@@ -44,6 +46,7 @@ export async function runStatus(opts: { cwd: string; dataDir: string }): Promise
       projectId: ws.config.projectId,
       remote: ws.config.remote,
       records: ws.store.listRecords().length,
+      drafts: ws.store.drafts().map((d) => ({ id: d.record.id, title: d.record.title })),
       held: gate.held.map(summary),
       ready: gate.ready.map(summary),
       offline,

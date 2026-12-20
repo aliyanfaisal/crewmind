@@ -1,7 +1,7 @@
 import { ContextRecord, excludePaths, LIMITS, newId, type RecordType } from '@crewmind/core';
 import { CrewmindError } from '../errors.js';
 import { memberId, openWorkspace, workingHead } from '../workspace.js';
-import { runSync, type SyncResult } from './sync.js';
+import { findingsIn } from './review.js';
 
 export interface NoteOptions {
   cwd: string;
@@ -12,19 +12,14 @@ export interface NoteOptions {
   files?: string[];
   tags?: string[];
   supersedes?: string;
-  /** Send right away instead of waiting for the code push (D29). */
-  now?: boolean;
 }
 
 const TITLE_DEFAULT_MAX = 80;
 
-/**
- * Creates a record and queues it in the outbox. Until review lands (M3) notes skip drafts.
- * It leaves once its branch is pushed (publish gate, D29), or immediately with `now`.
- */
+/** Creates a draft. It stays on this machine until `crewmind review` approves it. */
 export async function runNote(
   opts: NoteOptions,
-): Promise<{ record: ContextRecord; excluded: string[]; sync?: SyncResult }> {
+): Promise<{ record: ContextRecord; excluded: string[]; findings: string[] }> {
   const body = opts.text.trim();
   if (body.length < LIMITS.bodyMin) {
     throw new CrewmindError(
@@ -35,7 +30,7 @@ export async function runNote(
   let record: ContextRecord;
   let excluded: string[];
   try {
-    const { branch, head } = await workingHead(ws.repoRoot);
+    const { head } = await workingHead(ws.repoRoot);
     // Accept Windows-style input; records always store POSIX paths.
     const paths = excludePaths(
       (opts.files ?? []).map((f) => f.replaceAll('\\', '/')),
@@ -55,7 +50,7 @@ export async function runNote(
       source: 'cli',
       author: await memberId(opts.dataDir),
       createdAt: new Date().toISOString(),
-      // The privacy scanner arrives in M3. Until then, test repos only (PLAN §8).
+      // Set to the scanner's version when the draft is approved.
       scanner: 'none',
     });
     if (!parsed.success) {
@@ -64,14 +59,13 @@ export async function runNote(
         `Invalid note: ${issue?.path.join('.') || 'note'}: ${issue?.message ?? 'invalid'}`,
       );
     }
-    ws.store.enqueue(parsed.data, { branch, head });
+    ws.store.addDraft(parsed.data);
     record = parsed.data;
   } finally {
     ws.store.close();
   }
-  if (!opts.now) return { record, excluded };
-  // Queued first, so an offline failure here still leaves the note safely in the outbox.
-  return { record, excluded, sync: await runSync({ ...opts, sendIds: [record.id] }) };
+  const findings = [...new Set(findingsIn(record).map((f) => f.rule))];
+  return { record, excluded, findings };
 }
 
 /** First line, cut at a word boundary. */

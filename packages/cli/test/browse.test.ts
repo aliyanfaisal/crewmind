@@ -4,11 +4,11 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runDecisions, runShow } from '../src/commands/browse.js';
 import { runInit } from '../src/commands/init.js';
-import { runNote } from '../src/commands/note.js';
 import { runSync } from '../src/commands/sync.js';
 import { clean, cleanBlock } from '../src/display.js';
 import { runGit } from '../src/git/exec.js';
 import { createProgram } from '../src/program.js';
+import { queueNote as runNote } from './helpers.js';
 
 vi.setConfig({ testTimeout: 60_000 });
 
