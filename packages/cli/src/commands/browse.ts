@@ -10,6 +10,7 @@ import { openWorkspace, type Workspace } from '../workspace.js';
 export interface ListedRecord {
   record: ContextRecord;
   superseded: boolean;
+  retracted: boolean;
 }
 
 export interface DecisionsResult {
@@ -27,13 +28,15 @@ export async function runDecisions(opts: {
 }): Promise<DecisionsResult> {
   return withIndex(opts, (ws, dropped) => {
     const superseded = ws.store.supersededIds();
+    const retracted = ws.store.retractedIds();
     const everything = ws.store.listRecords().map((record) => ({
       record,
       superseded: superseded.has(record.id),
+      retracted: retracted.has(record.id),
     }));
     const records = opts.all
       ? everything
-      : everything.filter((r) => r.record.type === 'decision' && !r.superseded);
+      : everything.filter((r) => r.record.type === 'decision' && !r.superseded && !r.retracted);
     return { records, hidden: everything.length - records.length, dropped };
   });
 }
@@ -43,6 +46,7 @@ export interface ShowResult {
   /** Still in this machine's outbox: not shared yet. */
   queued: boolean;
   supersededBy: string[];
+  retracted: boolean;
   dropped: DroppedFile[];
 }
 
@@ -70,6 +74,7 @@ export async function runShow(opts: {
       record,
       queued: queued.includes(record),
       supersededBy: ws.store.supersededBy(record.id),
+      retracted: ws.store.retractedIds().has(record.id),
       dropped,
     };
   });

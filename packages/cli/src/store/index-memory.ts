@@ -1,8 +1,11 @@
 import {
   type ContextRecord,
   parseRecordFile,
+  parseTombstoneFile,
   RecordFileError,
   recordIdFromPath,
+  type Tombstone,
+  tombstoneIdFromPath,
 } from '@crewmind/core';
 import { diffCommits, isAncestor, listFiles, MEMORY_REF, readFiles } from '../git/memory.js';
 import type { Store } from './db.js';
@@ -12,6 +15,9 @@ export interface DroppedFile {
   /** Safe to log: never contains file contents. */
   reason: string;
 }
+
+const isKnown = (path: string) =>
+  recordIdFromPath(path) !== null || tombstoneIdFromPath(path) !== null;
 
 export interface IndexResult {
   mode: 'none' | 'incremental' | 'full';
@@ -41,21 +47,18 @@ export async function indexMemory(
   let toRead: string[];
   let toRemove: string[] = [];
   if (incremental) {
-    const changes = (await diffCommits(gitDir, last, head)).filter(
-      (c) => recordIdFromPath(c.path) !== null,
-    );
+    const changes = (await diffCommits(gitDir, last, head)).filter((c) => isKnown(c.path));
     toRead = changes.filter((c) => c.status !== 'deleted').map((c) => c.path);
     toRemove = changes.filter((c) => c.status === 'deleted').map((c) => c.path);
   } else {
-    toRead = (await listFiles(gitDir, head, 'records/')).filter(
-      (p) => recordIdFromPath(p) !== null,
-    );
+    toRead = (await listFiles(gitDir, head)).filter(isKnown);
   }
 
   // Unrecognised paths (other dirs, `.age` files before M6) are skipped silently: they're
   // not records this version understands, not tampering.
   const contents = await readFiles(gitDir, head, toRead);
   const valid: ContextRecord[] = [];
+  const tombstones: Tombstone[] = [];
   for (const path of toRead) {
     const content = contents.get(path);
     if (content === undefined) {
@@ -63,7 +66,8 @@ export async function indexMemory(
       continue;
     }
     try {
-      valid.push(parseRecordFile(path, content));
+      if (tombstoneIdFromPath(path)) tombstones.push(parseTombstoneFile(path, content));
+      else valid.push(parseRecordFile(path, content));
     } catch (e) {
       const reason = e instanceof RecordFileError ? e.message : 'invalid record';
       result.dropped.push({ path, reason });
@@ -72,8 +76,13 @@ export async function indexMemory(
 
   store.transaction(() => {
     if (!incremental) store.clearIndex();
-    for (const path of toRemove) store.deleteRecord(recordIdFromPath(path) as string);
+    for (const path of toRemove) {
+      const tombstone = tombstoneIdFromPath(path);
+      if (tombstone) store.deleteTombstone(tombstone);
+      else store.deleteRecord(recordIdFromPath(path) as string);
+    }
     for (const r of valid) store.putRecord(r);
+    for (const t of tombstones) store.putTombstone(t);
     store.setSyncState(MEMORY_REF, head);
   });
   result.mode = incremental ? 'incremental' : 'full';

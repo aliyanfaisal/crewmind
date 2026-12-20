@@ -1,4 +1,4 @@
-import { canonicalize, RECORD_FILE_VERSION, recordPath } from '@crewmind/core';
+import { canonicalize, RECORD_FILE_VERSION, recordPath, tombstonePath } from '@crewmind/core';
 import { CrewmindError } from '../errors.js';
 import { fetchMemory, publish } from '../git/memory.js';
 import { reach } from '../git/reach.js';
@@ -17,6 +17,8 @@ export interface SyncOptions {
 
 export interface SyncResult {
   sent: number;
+  /** Retractions sent. They never wait for a code push. */
+  retracted: number;
   /** Still waiting for the code push (D29). */
   held: number;
   received: number;
@@ -29,10 +31,12 @@ export async function runSync(opts: SyncOptions): Promise<SyncResult> {
   const { store } = ws;
   try {
     const queued = store.outbox();
+    const tombstones = store.pendingTombstones();
     const net = <T>(fn: () => Promise<T>) =>
       reach(fn, ws.config.remote, ws.remoteUrl).catch((e: unknown) => {
-        if (queued.length === 0 || !(e instanceof CrewmindError)) throw e;
-        const n = `${queued.length} note${queued.length === 1 ? '' : 's'}`;
+        const waiting = queued.length + tombstones.length;
+        if (waiting === 0 || !(e instanceof CrewmindError)) throw e;
+        const n = `${waiting} note${waiting === 1 ? '' : 's'}`;
         throw new CrewmindError(
           `${e.message}\n${n} stay queued and will be sent on the next sync.`,
           {
@@ -47,14 +51,19 @@ export async function runSync(opts: SyncOptions): Promise<SyncResult> {
     const toSend = [...queued.filter((q) => !gated.includes(q)), ...ready];
 
     let head: string | null;
-    if (toSend.length > 0) {
-      const files = toSend.map((q) => ({
-        path: recordPath(q.record.id),
-        content: `${canonicalize({ v: RECORD_FILE_VERSION, record: q.record })}\n`,
-      }));
+    if (toSend.length > 0 || tombstones.length > 0) {
+      const file = (path: string, body: object) => ({
+        path,
+        content: `${canonicalize({ v: RECORD_FILE_VERSION, ...body })}\n`,
+      });
+      const files = [
+        ...toSend.map((q) => file(recordPath(q.record.id), { record: q.record })),
+        ...tombstones.map((t) => file(tombstonePath(t.id), { tombstone: t })),
+      ];
       head = await net(() => publish(ws.cache, files));
       // If we crash before this, the next sync re-pushes identical files: a no-op change.
       store.dequeue(toSend.map((q) => q.record.id));
+      store.markTombstonesSent(tombstones.map((t) => t.id));
     } else {
       head = await net(() => fetchMemory(ws.cache));
     }
@@ -65,7 +74,13 @@ export async function runSync(opts: SyncOptions): Promise<SyncResult> {
     const received = store
       .listRecords()
       .filter((r) => !before.has(r.id) && !ownIds.has(r.id)).length;
-    return { sent: toSend.length, held: held.length, received, dropped: indexed.dropped };
+    return {
+      sent: toSend.length,
+      retracted: tombstones.length,
+      held: held.length,
+      received,
+      dropped: indexed.dropped,
+    };
   } finally {
     store.close();
   }

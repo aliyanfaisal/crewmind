@@ -21,6 +21,8 @@ export interface StatusResult {
   held: QueuedNote[];
   /** Released by the gate; the next sync sends them. */
   ready: QueuedNote[];
+  /** Ids retracted here and not pushed yet. */
+  retractions: string[];
   /** The remote couldn't be checked, so every queued note is listed as held. */
   offline: boolean;
 }
@@ -47,6 +49,7 @@ export async function runStatus(opts: { cwd: string; dataDir: string }): Promise
       remote: ws.config.remote,
       records: ws.store.listRecords().length,
       drafts: ws.store.drafts().map((d) => ({ id: d.record.id, title: d.record.title })),
+      retractions: ws.store.pendingTombstones().map((t) => t.retracts),
       held: gate.held.map(summary),
       ready: gate.ready.map(summary),
       offline,

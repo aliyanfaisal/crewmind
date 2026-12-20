@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ID_PATTERN } from '../ids.js';
-import { ContextRecord } from './record.js';
+import { ContextRecord, Tombstone } from './record.js';
 
 // On-ref record files. Pre-M6 they are plaintext `records/<ulid>.json` holding the envelope
 // without `epoch` and `sig` (PLAN §4.4). M6 replaces them with encrypted `records/<ulid>.age`.
@@ -30,10 +30,23 @@ export class RecordFileError extends Error {
   override name = 'RecordFileError';
 }
 
-/** Parses and validates untrusted file contents read from the ref. */
-export function parseRecordFile(path: string, content: string): ContextRecord {
-  const id = recordIdFromPath(path);
-  if (!id) throw new RecordFileError('not a record path');
+export const TombstoneFile = z
+  .object({ v: z.literal(RECORD_FILE_VERSION), tombstone: Tombstone })
+  .strict();
+
+const TOMBSTONE_PATTERN = new RegExp(`^tombstones/(${ID_PATTERN.source.slice(1, -1)})\\.json$`);
+
+export function tombstonePath(id: string): string {
+  return `tombstones/${id}.json`;
+}
+
+/** The tombstone id a path names, or null if the path is not a tombstone file. */
+export function tombstoneIdFromPath(path: string): string | null {
+  return TOMBSTONE_PATTERN.exec(path)?.[1] ?? null;
+}
+
+/** Size, JSON and schema checks for one untrusted file. */
+function parseFile<T>(schema: z.ZodType<T>, content: string): T {
   if (new TextEncoder().encode(content).length > RECORD_FILE_MAX_BYTES) {
     throw new RecordFileError('file too large');
   }
@@ -44,7 +57,7 @@ export function parseRecordFile(path: string, content: string): ContextRecord {
     // V8's message quotes the input, so don't pass it on.
     throw new RecordFileError('invalid JSON');
   }
-  const parsed = RecordFile.safeParse(json);
+  const parsed = schema.safeParse(json);
   if (!parsed.success) {
     const where = parsed.error.issues
       .slice(0, 3)
@@ -52,8 +65,22 @@ export function parseRecordFile(path: string, content: string): ContextRecord {
       .join(', ');
     throw new RecordFileError(`invalid record file (${where})`);
   }
-  if (parsed.data.record.id !== id) {
-    throw new RecordFileError('record id does not match file name');
-  }
-  return parsed.data.record;
+  return parsed.data;
+}
+
+/** Parses and validates untrusted file contents read from the ref. */
+export function parseRecordFile(path: string, content: string): ContextRecord {
+  const id = recordIdFromPath(path);
+  if (!id) throw new RecordFileError('not a record path');
+  const { record } = parseFile(RecordFile, content);
+  if (record.id !== id) throw new RecordFileError('record id does not match file name');
+  return record;
+}
+
+export function parseTombstoneFile(path: string, content: string): Tombstone {
+  const id = tombstoneIdFromPath(path);
+  if (!id) throw new RecordFileError('not a tombstone path');
+  const { tombstone } = parseFile(TombstoneFile, content);
+  if (tombstone.id !== id) throw new RecordFileError('tombstone id does not match file name');
+  return tombstone;
 }

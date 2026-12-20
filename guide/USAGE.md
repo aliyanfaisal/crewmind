@@ -72,6 +72,10 @@ If the scanner finds something that looks like a secret or personal data, plain 
 
 The scanner catches common key formats, private keys, tokens, passwords in URLs, emails and phone numbers. It can miss things, so read the draft before you approve it.
 
+### `crewmind retract <id>`
+
+Takes back one of your own notes. A draft or queued note is simply discarded. A shared note gets a retraction, which the next `sync` sends without waiting for a code push; `--now` sends it immediately, and `--reason` says why. A retracted note is hidden from everyone, but **not erased**: its text stays in the memory ref's history. If a secret got out, rotate it.
+
 ### `crewmind sync`
 
 Sends the notes the publish gate has released, then fetches and indexes new notes from your team.
@@ -148,7 +152,7 @@ Add `--debug` to any command to print a stack trace with the error.
 
 These commands are planned and may change before release.
 
-- `history`, `supersede`, `retract`, `log --sent`: the rest of the note lifecycle (M3)
+- `history`, `supersede`, `log --sent`: the rest of the note lifecycle (M3)
 - `context`: the most relevant notes for a task (M4)
 - `setup`, `mcp`, `hook`: integration with Claude Code, Cursor and Windsurf (M5)
 - `join`, `approve`, `remove`, `members`, `recover`: encrypted team membership (M6)

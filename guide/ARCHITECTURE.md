@@ -50,6 +50,7 @@ refs/crewmind/memory
 ```
 
 - **One file per note, never edited.** Two people can never conflict on the same file, so concurrent pushes always merge cleanly.
+- **Retract with a tombstone.** `tombstones/<ulid>.json` hides a note; it counts only if its author matches the note's.
 - **Supersede instead of edit.** A replacement is a new note with `supersedes: <id>`. Whether a note is active is computed when reading.
 - Commits are built with Git plumbing (`hash-object`, a temporary index, `write-tree`, `commit-tree`), so no checkout is ever needed.
 - From M6, record files become encrypted `.age` files signed by their author, and member keys and activity refs are added.

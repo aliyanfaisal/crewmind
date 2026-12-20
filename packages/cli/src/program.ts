@@ -7,6 +7,7 @@ import { runDecisions, runShow } from './commands/browse.js';
 import { runInit } from './commands/init.js';
 import { type NoteOptions, runNote } from './commands/note.js';
 import { runReindex } from './commands/reindex.js';
+import { runRetract } from './commands/retract.js';
 import { type Prompter, type ReviewResult, runReview } from './commands/review.js';
 import { runStatus } from './commands/status.js';
 import { runSync } from './commands/sync.js';
@@ -133,12 +134,30 @@ export function createProgram(io: ProgramIO = defaultIO()): Command {
     .action((opts: { now?: boolean }) => review(opts));
 
   program
+    .command('retract')
+    .description('Take back one of your notes')
+    .argument('<id>', 'note id, or its first few characters')
+    .option('--reason <text>', 'why, shared with your team')
+    .option('--now', 'send the retraction right away')
+    .action(async (id: string, opts: { reason?: string; now?: boolean }) => {
+      const r = await runRetract({ ...opts, id, cwd: io.cwd, dataDir: io.dataDir });
+      const next = r.sync ? 'Sent to your team.' : 'Send it with: crewmind sync';
+      io.out(
+        r.outcome === 'discarded'
+          ? `✓ Discarded ${r.id}. It was never shared.\n`
+          : `✓ Retracted ${r.id}\n  ${clean(r.title)}\n  ${next}\n` +
+              '  It is hidden, not erased: the text stays in the memory ref’s history.\n',
+      );
+    });
+
+  program
     .command('sync')
     .description('Send queued notes and fetch new ones from your team')
     .option('--now', 'also send notes still waiting for your code push')
     .action(async (opts: { now?: boolean }) => {
       const r = await runSync({ cwd: io.cwd, dataDir: io.dataDir, now: opts.now });
       const plural = (n: number) => `${n} note${n === 1 ? '' : 's'}`;
+      if (r.retracted > 0) io.out(`✓ Sent ${r.retracted} retraction(s).\n`);
       io.out(
         r.sent === 0 && r.received === 0
           ? '✓ Up to date.\n'
@@ -165,9 +184,13 @@ export function createProgram(io: ProgramIO = defaultIO()): Command {
         );
         return;
       }
-      for (const { record: rec, superseded } of r.records) {
+      for (const { record: rec, superseded, retracted } of r.records) {
         const kind = opts.all ? `${rec.type.padEnd(10)}  ` : '';
-        const marks = [rec.branch ? `[${clean(rec.branch)}]` : '', superseded ? '(superseded)' : '']
+        const marks = [
+          rec.branch ? `[${clean(rec.branch)}]` : '',
+          superseded ? '(superseded)' : '',
+          retracted ? '(retracted)' : '',
+        ]
           .filter(Boolean)
           .join(' ');
         io.out(
@@ -189,7 +212,7 @@ export function createProgram(io: ProgramIO = defaultIO()): Command {
       const rec = r.record;
       const where = rec.scope === 'branch' ? `branch ${clean(rec.branch ?? '?')}` : 'project';
       const lines = [
-        `${rec.type} ${rec.id}${r.queued ? '  (queued on this machine, not shared yet)' : ''}`,
+        `${rec.type} ${rec.id}${r.queued ? '  (queued on this machine, not shared yet)' : ''}${r.retracted ? '  (retracted)' : ''}`,
         clean(rec.title),
         `by ${rec.author} · ${rec.createdAt} · ${where}${rec.commit ? ` · commit ${rec.commit.slice(0, 12)}` : ''}`,
       ];
@@ -230,6 +253,10 @@ export function createProgram(io: ProgramIO = defaultIO()): Command {
           `  Notes:   ${s.records} indexed\n`,
       );
       if (s.offline) io.out(`  ⚠ Couldn't reach "${s.remote}"; push state unknown.\n`);
+      if (s.retractions.length > 0) {
+        io.out(`\nRetractions to send (${s.retractions.length}), run \`crewmind sync\`:\n`);
+        for (const id of s.retractions) io.out(`  ${id}\n`);
+      }
       if (s.drafts.length > 0) {
         io.out(`\nWaiting for your review (${s.drafts.length}), run \`crewmind review\`:\n`);
         for (const n of s.drafts) io.out(`  ${n.id}  ${clean(n.title)}\n`);

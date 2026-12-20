@@ -26,10 +26,14 @@ export {
 } from './schema/record.js';
 export {
   parseRecordFile,
+  parseTombstoneFile,
   RECORD_FILE_MAX_BYTES,
   RECORD_FILE_VERSION,
   RecordFile,
   RecordFileError,
   recordIdFromPath,
   recordPath,
+  TombstoneFile,
+  tombstoneIdFromPath,
+  tombstonePath,
 } from './schema/record-file.js';

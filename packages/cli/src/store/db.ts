@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import { ContextRecord, type RecordType } from '@crewmind/core';
+import { ContextRecord, type RecordType, Tombstone } from '@crewmind/core';
 
 // Local index (PLAN §5.2). Everything here can be rebuilt from the memory ref with
 // `crewmind reindex`, except the outbox, which holds records not yet pushed.
@@ -70,6 +70,17 @@ const MIGRATIONS: readonly string[] = [
   ) STRICT;
   CREATE INDEX drafts_session ON drafts(session);
   `,
+  // v3 (M3): retractions. "pending" ones were made here and are not pushed yet.
+  `
+  CREATE TABLE tombstones (
+    id TEXT PRIMARY KEY,
+    retracts TEXT NOT NULL,
+    author TEXT NOT NULL,
+    pending INTEGER NOT NULL,
+    json TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX tombstones_retracts ON tombstones(retracts);
+  `,
 ];
 
 export interface OutboxEntry {
@@ -87,6 +98,11 @@ export interface DraftEntry {
   createdAt: string;
   updatedAt: string;
 }
+
+// Only the author may retract (PLAN §5.1); anyone else's tombstone is ignored. The founding
+// member joins that rule with signatures in M6.
+const RETRACTED = `SELECT r.id FROM records r
+  JOIN tombstones t ON t.retracts = r.id AND t.author = r.author`;
 
 export interface ListOptions {
   type?: RecordType;
@@ -226,16 +242,25 @@ export class Store {
 
   /** Ids of indexed records that replace `id`, oldest first. */
   supersededBy(id: string): string[] {
-    return this.db
-      .prepare('SELECT id FROM records WHERE supersedes = ? ORDER BY created_at, id')
-      .all(id)
-      .map((row) => row.id as string);
+    return (
+      this.db
+        // A retracted replacement replaces nothing.
+        .prepare(
+          `SELECT id FROM records WHERE supersedes = ? AND id NOT IN (${RETRACTED})
+         ORDER BY created_at, id`,
+        )
+        .all(id)
+        .map((row) => row.id as string)
+    );
   }
 
   /** Ids that some indexed record supersedes. */
   supersededIds(): Set<string> {
     const rows = this.db
-      .prepare('SELECT DISTINCT supersedes FROM records WHERE supersedes IS NOT NULL')
+      .prepare(
+        `SELECT DISTINCT supersedes FROM records
+         WHERE supersedes IS NOT NULL AND id NOT IN (${RETRACTED})`,
+      )
       .all();
     return new Set(rows.map((row) => row.supersedes as string));
   }
@@ -247,8 +272,52 @@ export class Store {
   /** Empties the rebuildable part of the index (records and sync state). Keeps drafts and the outbox. */
   clearIndex(): void {
     this.transaction(() => {
-      this.db.exec('DELETE FROM records; DELETE FROM sync_state;');
+      this.db.exec(
+        'DELETE FROM records; DELETE FROM sync_state; DELETE FROM tombstones WHERE pending = 0;',
+      );
     });
+  }
+
+  // --- tombstones ----------------------------------------------------------------------
+
+  putTombstone(input: Tombstone, opts: { pending?: boolean } = {}): void {
+    const t = Tombstone.parse(input);
+    this.db
+      .prepare(
+        `INSERT INTO tombstones (id, retracts, author, pending, json) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET retracts = excluded.retracts, author = excluded.author,
+           pending = excluded.pending, json = excluded.json`,
+      )
+      .run(t.id, t.retracts, t.author, opts.pending ? 1 : 0, JSON.stringify(t));
+  }
+
+  /** Retractions made here that still need pushing. */
+  pendingTombstones(): Tombstone[] {
+    return this.db
+      .prepare('SELECT json FROM tombstones WHERE pending = 1 ORDER BY id')
+      .all()
+      .map((row) => Tombstone.parse(JSON.parse(row.json as string)));
+  }
+
+  deleteTombstone(id: string): void {
+    this.db.prepare('DELETE FROM tombstones WHERE id = ?').run(id);
+  }
+
+  markTombstonesSent(ids: readonly string[]): void {
+    const mark = this.db.prepare('UPDATE tombstones SET pending = 0 WHERE id = ?');
+    this.transaction(() => {
+      for (const id of ids) mark.run(id);
+    });
+  }
+
+  /** Records taken back by their author. */
+  retractedIds(): Set<string> {
+    return new Set(
+      this.db
+        .prepare(RETRACTED)
+        .all()
+        .map((row) => row.id as string),
+    );
   }
 
   // --- drafts --------------------------------------------------------------------------
