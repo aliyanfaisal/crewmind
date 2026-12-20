@@ -34,6 +34,8 @@ export const RepoConfig = z
       .max(100)
       // Must not start with "-", so a remote name can never be read as a git option.
       .regex(/^[A-Za-z0-9][A-Za-z0-9._/-]*$/, 'must be a git remote name'),
+    /** Extra path patterns kept out of records, on top of the built-in ones. */
+    exclude: z.array(z.string().min(1).max(200)).max(50).optional(),
   })
   .strict();
 export type RepoConfig = z.infer<typeof RepoConfig>;

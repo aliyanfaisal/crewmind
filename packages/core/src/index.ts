@@ -1,5 +1,6 @@
 export { CanonicalJsonError, canonicalize } from './canonical-json.js';
 export { ID_PATTERN, isId, newId } from './ids.js';
+export { DEFAULT_EXCLUDE, excludePaths } from './privacy/exclude.js';
 export { type Finding, SCANNER_VERSION, scan } from './privacy/scanner.js';
 export {
   MANIFEST_FORMAT,

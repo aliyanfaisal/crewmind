@@ -1,4 +1,4 @@
-import { ContextRecord, LIMITS, newId, type RecordType } from '@crewmind/core';
+import { ContextRecord, excludePaths, LIMITS, newId, type RecordType } from '@crewmind/core';
 import { CrewmindError } from '../errors.js';
 import { memberId, openWorkspace, workingHead } from '../workspace.js';
 import { runSync, type SyncResult } from './sync.js';
@@ -24,7 +24,7 @@ const TITLE_DEFAULT_MAX = 80;
  */
 export async function runNote(
   opts: NoteOptions,
-): Promise<{ record: ContextRecord; sync?: SyncResult }> {
+): Promise<{ record: ContextRecord; excluded: string[]; sync?: SyncResult }> {
   const body = opts.text.trim();
   if (body.length < LIMITS.bodyMin) {
     throw new CrewmindError(
@@ -33,16 +33,22 @@ export async function runNote(
   }
   const ws = await openWorkspace(opts);
   let record: ContextRecord;
+  let excluded: string[];
   try {
     const { branch, head } = await workingHead(ws.repoRoot);
+    // Accept Windows-style input; records always store POSIX paths.
+    const paths = excludePaths(
+      (opts.files ?? []).map((f) => f.replaceAll('\\', '/')),
+      ws.config.exclude,
+    );
+    excluded = paths.excluded;
     const parsed = ContextRecord.safeParse({
       id: newId(),
       type: opts.type ?? 'note',
       title: opts.title?.trim() || defaultTitle(body),
       body,
       tags: opts.tags ?? [],
-      // Accept Windows-style input; records always store POSIX paths.
-      files: (opts.files ?? []).map((f) => f.replaceAll('\\', '/')),
+      files: paths.kept,
       scope: 'project',
       ...(head ? { commit: head } : {}),
       ...(opts.supersedes ? { supersedes: opts.supersedes } : {}),
@@ -63,9 +69,9 @@ export async function runNote(
   } finally {
     ws.store.close();
   }
-  if (!opts.now) return { record };
+  if (!opts.now) return { record, excluded };
   // Queued first, so an offline failure here still leaves the note safely in the outbox.
-  return { record, sync: await runSync({ ...opts, sendIds: [record.id] }) };
+  return { record, excluded, sync: await runSync({ ...opts, sendIds: [record.id] }) };
 }
 
 /** First line, cut at a word boundary. */

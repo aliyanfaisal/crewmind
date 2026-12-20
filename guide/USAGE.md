@@ -60,6 +60,8 @@ crewmind note --type decision --files src/jobs/ --tags queue postgres \
   "Use advisory locks for the job queue because the table is tiny and SKIP LOCKED adds noise."
 ```
 
+**Excluded paths.** `--files` entries matching `.env*`, `**/*.pem`, `**/*.key` or `secrets/**` are left out of the note, and you are told which. To exclude more, add `"exclude": ["*.tfvars"]` to `.crewmind/config.json`. This applies to `--files` only, not to the note's text.
+
 ### `crewmind sync`
 
 Sends the notes the publish gate has released, then fetches and indexes new notes from your team.

@@ -64,6 +64,23 @@ function outbox(pc: { dataDir: string; projectId: string }) {
 }
 
 describe('crewmind note', () => {
+  it('leaves excluded paths out of the record, including ones from the repo config', async () => {
+    const pc1 = await machine('pc1', await makeRemote());
+    const file = join(pc1.cwd, '.crewmind', 'config.json');
+    const config = JSON.parse(await readFile(file, 'utf8'));
+    await writeFile(file, JSON.stringify({ ...config, exclude: ['*.tfvars'] }));
+
+    const { record, excluded } = await runNote({
+      ...pc1,
+      text: WHY,
+      files: ['src/jobs', '.env.local', 'infra\\prod.tfvars'],
+    });
+
+    expect(record.files).toEqual(['src/jobs']);
+    expect(excluded).toEqual(['.env.local', 'infra/prod.tfvars']);
+    expect(outbox(pc1)[0]?.record.files).toEqual(['src/jobs']);
+  });
+
   it('queues a valid record anchored to the branch and HEAD, without touching the repo', async () => {
     const pc1 = await machine('pc1', await makeRemote());
     const head = (await runGit(['rev-parse', 'HEAD'], { cwd: pc1.cwd })).trim();

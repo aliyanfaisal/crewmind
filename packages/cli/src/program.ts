@@ -83,12 +83,14 @@ export function createProgram(io: ProgramIO = defaultIO()): Command {
     .option('--supersedes <id>', 'id of the note this replaces')
     .option('--now', 'send now instead of waiting for your next code push')
     .action(async (text: string[], opts: Omit<NoteOptions, 'cwd' | 'dataDir' | 'text'>) => {
-      const { record, sync } = await runNote({
+      const { record, excluded, sync } = await runNote({
         ...opts,
         cwd: io.cwd,
         dataDir: io.dataDir,
         text: text.join(' '),
       });
+      // These are the user's own arguments, so they are safe to echo back.
+      if (excluded.length > 0) io.err(`⚠ Left out excluded paths: ${excluded.join(', ')}\n`);
       io.out(
         sync
           ? `✓ Sent ${record.type} ${record.id}\n  ${record.title}\n`
