@@ -72,6 +72,18 @@ If the scanner finds something that looks like a secret or personal data, plain 
 
 The scanner catches common key formats, private keys, tokens, passwords in URLs, emails and phone numbers. It can miss things, so read the draft before you approve it.
 
+### `crewmind supersede <id> <text...>`
+
+Drafts a note that replaces another one. It keeps the old note's type, files and tags unless you pass `-t`, `-f` or `--tags`, and takes `--title` and `--now` like `note`. The old note stays active until you approve the new one and it is shared.
+
+### `crewmind history <id>`
+
+Lists the note together with everything it replaced and everything that replaced it, oldest first, marked `current`, `replaced`, `retracted`, `queued` or `draft`.
+
+### `crewmind log --sent`
+
+Lists everything this machine has published, with its full text, including notes retracted since. It reads a local log and works offline.
+
 ### `crewmind retract <id>`
 
 Takes back one of your own notes. A draft or queued note is simply discarded. A shared note gets a retraction, which the next `sync` sends without waiting for a code push; `--now` sends it immediately, and `--reason` says why. A retracted note is hidden from everyone, but **not erased**: its text stays in the memory ref's history. If a secret got out, rotate it.
@@ -152,7 +164,6 @@ Add `--debug` to any command to print a stack trace with the error.
 
 These commands are planned and may change before release.
 
-- `history`, `supersede`, `log --sent`: the rest of the note lifecycle (M3)
 - `context`: the most relevant notes for a task (M4)
 - `setup`, `mcp`, `hook`: integration with Claude Code, Cursor and Windsurf (M5)
 - `join`, `approve`, `remove`, `members`, `recover`: encrypted team membership (M6)

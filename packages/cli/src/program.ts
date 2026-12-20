@@ -4,8 +4,10 @@ import { RecordType } from '@crewmind/core';
 import { Command, Option } from 'commander';
 import pkg from '../package.json' with { type: 'json' };
 import { runDecisions, runShow } from './commands/browse.js';
+import { runHistory } from './commands/history.js';
 import { runInit } from './commands/init.js';
-import { type NoteOptions, runNote } from './commands/note.js';
+import { runSentLog } from './commands/log.js';
+import { type NoteOptions, runNote, runSupersede } from './commands/note.js';
 import { runReindex } from './commands/reindex.js';
 import { runRetract } from './commands/retract.js';
 import { type Prompter, type ReviewResult, runReview } from './commands/review.js';
@@ -97,34 +99,79 @@ export function createProgram(io: ProgramIO = defaultIO()): Command {
     io.out(reviewSummary(r));
   };
 
+  const drafted = async (
+    { record, excluded, findings }: Awaited<ReturnType<typeof runNote>>,
+    now?: boolean,
+  ) => {
+    // These are the user's own arguments, so they are safe to echo back.
+    if (excluded.length > 0) io.err(`⚠ Left out excluded paths: ${excluded.join(', ')}\n`);
+    if (findings.length > 0) {
+      io.err(`⚠ Possible secrets or personal data: ${findings.join(', ')}\n`);
+    }
+    io.out(`✓ Drafted ${record.type} ${record.id}\n  ${clean(record.title)}\n`);
+    if (now) await review({ id: record.id, now });
+    else io.out('  Nothing is shared until you approve it: crewmind review\n');
+  };
+
+  /** Options `note` and `supersede` share. */
+  const noteFlags = (command: Command) =>
+    command
+      .option('--title <title>', 'short title (default: the first line)')
+      .option('-f, --files <paths...>', 'files or folders this is about')
+      .option('--tags <tags...>', 'lowercase tags')
+      .option('--now', 'review it now and send it without waiting for your code push');
+  const typeFlag = () =>
+    new Option('-t, --type <type>', 'kind of note').choices(RecordType.options);
+
+  noteFlags(
+    program
+      .command('note')
+      .description('Draft a note for your team (shared only after you review it)')
+      .argument('<text...>', 'what was decided or learned, and why')
+      .addOption(typeFlag().default('note'))
+      .option('--supersedes <id>', 'id of the note this replaces'),
+  ).action(async (text: string[], opts: NoteFlags) => {
+    const { now, ...note } = opts;
+    const base = { cwd: io.cwd, dataDir: io.dataDir, text: text.join(' ') };
+    await drafted(await runNote({ ...note, ...base }), now);
+  });
+
+  noteFlags(
+    program
+      .command('supersede')
+      .description('Draft a replacement for a note (keeps its type, files and tags)')
+      .argument('<id>', 'id of the note to replace')
+      .argument('<text...>', 'what is true now, and why it changed')
+      .addOption(typeFlag()),
+  ).action(async (id: string, text: string[], opts: NoteFlags) => {
+    const { now, ...note } = opts;
+    const base = { id, cwd: io.cwd, dataDir: io.dataDir, text: text.join(' ') };
+    await drafted(await runSupersede({ ...note, ...base }), now);
+  });
+
   program
-    .command('note')
-    .description('Draft a note for your team (shared only after you review it)')
-    .argument('<text...>', 'what was decided or learned, and why')
-    .addOption(
-      new Option('-t, --type <type>', 'kind of note').choices(RecordType.options).default('note'),
-    )
-    .option('--title <title>', 'short title (default: the first line)')
-    .option('-f, --files <paths...>', 'files or folders this is about')
-    .option('--tags <tags...>', 'lowercase tags')
-    .option('--supersedes <id>', 'id of the note this replaces')
-    .option('--now', 'review it now and send it without waiting for your code push')
-    .action(async (text: string[], opts: NoteFlags) => {
-      const { now, ...note } = opts;
-      const { record, excluded, findings } = await runNote({
-        ...note,
-        cwd: io.cwd,
-        dataDir: io.dataDir,
-        text: text.join(' '),
-      });
-      // These are the user's own arguments, so they are safe to echo back.
-      if (excluded.length > 0) io.err(`⚠ Left out excluded paths: ${excluded.join(', ')}\n`);
-      if (findings.length > 0) {
-        io.err(`⚠ Possible secrets or personal data: ${findings.join(', ')}\n`);
+    .command('history')
+    .description('Show how a note changed: what it replaced and what replaced it')
+    .argument('<id>', 'note id, or its first few characters')
+    .action(async (id: string) => {
+      const { entries } = await runHistory({ cwd: io.cwd, dataDir: io.dataDir, id });
+      for (const { record: r, status, reason } of entries) {
+        const why = reason ? `: ${clean(reason)}` : '';
+        io.out(`${r.id}  ${r.createdAt.slice(0, 10)}  ${clean(r.title)}  (${status}${why})\n`);
       }
-      io.out(`✓ Drafted ${record.type} ${record.id}\n  ${record.title}\n`);
-      if (now) await review({ id: record.id, now });
-      else io.out('  Nothing is shared until you approve it: crewmind review\n');
+    });
+
+  program
+    .command('log')
+    .description('Show what this machine has published')
+    .requiredOption('--sent', 'everything sent to the team memory')
+    .action(async () => {
+      const entries = await runSentLog({ cwd: io.cwd, dataDir: io.dataDir });
+      if (entries.length === 0) io.out('Nothing has been sent from this machine.\n');
+      for (const e of entries) {
+        io.out(`${e.sentAt.slice(0, 10)}  ${e.kind}  ${e.id}  ${clean(e.title)}\n`);
+        if (e.text) io.out(`${cleanBlock(e.text).replace(/^/gm, '    ')}\n`);
+      }
     });
 
   program

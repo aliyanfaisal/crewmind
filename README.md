@@ -162,16 +162,20 @@ Yes. Offline, notes stay queued and go out on the next successful sync. Linked w
 
 ## Commands
 
-| Command                | What it does                                                                    |
-| ---------------------- | ------------------------------------------------------------------------------- |
-| `crewmind init`        | Create or join the team memory for this repository                              |
-| `crewmind note <text>` | Draft a note: `decision`, `constraint`, `issue`, `change`, `handoff` or `note`  |
-| `crewmind review`      | Approve, edit, redact or discard drafts before they can be shared               |
-| `crewmind sync`        | Send your released notes and fetch your team's (`--now` skips the publish gate) |
-| `crewmind status`      | Show what is queued, waiting for a push, or synced                              |
-| `crewmind decisions`   | List active decisions (`--all` for every type)                                  |
-| `crewmind show <id>`   | Show one note in full (an id prefix works)                                      |
-| `crewmind reindex`     | Rebuild the local index from the hidden ref                                     |
+| Command                          | What it does                                                                    |
+| -------------------------------- | ------------------------------------------------------------------------------- |
+| `crewmind init`                  | Create or join the team memory for this repository                              |
+| `crewmind note <text>`           | Draft a note: `decision`, `constraint`, `issue`, `change`, `handoff` or `note`  |
+| `crewmind review`                | Approve, edit, redact or discard drafts before they can be shared               |
+| `crewmind sync`                  | Send your released notes and fetch your team's (`--now` skips the publish gate) |
+| `crewmind status`                | Show what is queued, waiting for a push, or synced                              |
+| `crewmind decisions`             | List active decisions (`--all` for every type)                                  |
+| `crewmind show <id>`             | Show one note in full (an id prefix works)                                      |
+| `crewmind supersede <id> <text>` | Draft a replacement for a note                                                  |
+| `crewmind retract <id>`          | Take back one of your notes                                                     |
+| `crewmind history <id>`          | Show what a note replaced and what replaced it                                  |
+| `crewmind log --sent`            | List everything this machine has published                                      |
+| `crewmind reindex`               | Rebuild the local index from the hidden ref                                     |
 
 The [usage guide](guide/USAGE.md) covers every option and the full sharing workflow.
 

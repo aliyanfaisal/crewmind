@@ -219,7 +219,7 @@ describe('on disk', () => {
     s1.enqueue(rec());
     s1.close();
     const s2 = Store.open(path);
-    expect(s2.schemaVersion).toBe(3);
+    expect(s2.schemaVersion).toBe(4);
     expect(s2.getRecord(r.id)).toEqual(r);
     expect(s2.outbox()).toHaveLength(1);
     s2.close();
@@ -244,10 +244,10 @@ describe('on disk', () => {
     s1.close();
     // Roll the file back to v1, as an older crewmind would have left it.
     const db = new DatabaseSync(path);
-    db.exec('DROP TABLE drafts; DROP TABLE tombstones; PRAGMA user_version = 1');
+    db.exec('DROP TABLE drafts; DROP TABLE tombstones; DROP TABLE sent; PRAGMA user_version = 1');
     db.close();
     const s2 = Store.open(path);
-    expect(s2.schemaVersion).toBe(3);
+    expect(s2.schemaVersion).toBe(4);
     expect(s2.outbox()[0]?.record).toEqual(r);
     s2.addDraft(rec());
     expect(s2.drafts()).toHaveLength(1);

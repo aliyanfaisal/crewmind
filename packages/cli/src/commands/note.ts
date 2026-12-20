@@ -1,6 +1,9 @@
 import { ContextRecord, excludePaths, LIMITS, newId, type RecordType } from '@crewmind/core';
 import { CrewmindError } from '../errors.js';
+import { localMemoryHead } from '../git/memory.js';
+import { indexMemory } from '../store/index-memory.js';
 import { memberId, openWorkspace, workingHead } from '../workspace.js';
+import { findNote } from './find.js';
 import { findingsIn } from './review.js';
 
 export interface NoteOptions {
@@ -66,6 +69,33 @@ export async function runNote(
   }
   const findings = [...new Set(findingsIn(record).map((f) => f.rule))];
   return { record, excluded, findings };
+}
+
+/** Drafts a replacement for a note, keeping its type, files and tags unless told otherwise. */
+export async function runSupersede(opts: NoteOptions & { id: string }) {
+  const { id, ...note } = opts;
+  const ws = await openWorkspace(opts);
+  let target: ContextRecord;
+  try {
+    await indexMemory(ws.cache, ws.store, await localMemoryHead(ws.cache));
+    const found = findNote(ws.store, id);
+    if (found.where === 'draft') {
+      throw new CrewmindError('That note is still a draft. Edit it in: crewmind review');
+    }
+    if (ws.store.retractedIds().has(found.record.id)) {
+      throw new CrewmindError('That note is retracted, so there is nothing to replace.');
+    }
+    target = found.record;
+  } finally {
+    ws.store.close();
+  }
+  return runNote({
+    ...note,
+    type: note.type ?? target.type,
+    files: note.files ?? target.files,
+    tags: note.tags ?? target.tags,
+    supersedes: target.id,
+  });
 }
 
 /** First line, cut at a word boundary. */

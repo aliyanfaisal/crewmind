@@ -62,8 +62,17 @@ export async function runSync(opts: SyncOptions): Promise<SyncResult> {
       ];
       head = await net(() => publish(ws.cache, files));
       // If we crash before this, the next sync re-pushes identical files: a no-op change.
-      store.dequeue(toSend.map((q) => q.record.id));
-      store.markTombstonesSent(tombstones.map((t) => t.id));
+      store.transaction(() => {
+        for (const { record: r } of toSend) {
+          store.logSent({ id: r.id, kind: 'note', title: r.title, text: r.body });
+        }
+        for (const t of tombstones) {
+          const title = store.getRecord(t.retracts)?.title ?? t.retracts;
+          store.logSent({ id: t.id, kind: 'retraction', title, text: t.reason ?? '' });
+        }
+        store.dequeue(toSend.map((q) => q.record.id));
+        store.markTombstonesSent(tombstones.map((t) => t.id));
+      });
     } else {
       head = await net(() => fetchMemory(ws.cache));
     }

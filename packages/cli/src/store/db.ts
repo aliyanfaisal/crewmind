@@ -81,6 +81,16 @@ const MIGRATIONS: readonly string[] = [
   ) STRICT;
   CREATE INDEX tombstones_retracts ON tombstones(retracts);
   `,
+  // v4 (M3): what this machine published (`log --sent`). Not rebuildable, so never cleared.
+  `
+  CREATE TABLE sent (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    text TEXT NOT NULL,
+    sent_at TEXT NOT NULL
+  ) STRICT;
+  `,
 ];
 
 export interface OutboxEntry {
@@ -89,6 +99,15 @@ export interface OutboxEntry {
   branch: string | null;
   head: string | null;
   queuedAt: string;
+}
+
+export interface SentEntry {
+  id: string;
+  kind: 'note' | 'retraction';
+  title: string;
+  /** The free text that was published: a note's body, or a retraction's reason. */
+  text: string;
+  sentAt: string;
 }
 
 export interface DraftEntry {
@@ -308,6 +327,37 @@ export class Store {
     this.transaction(() => {
       for (const id of ids) mark.run(id);
     });
+  }
+
+  retractionReason(recordId: string): string | undefined {
+    const row = this.db
+      .prepare(
+        `SELECT t.json FROM tombstones t JOIN records r ON r.id = t.retracts AND r.author = t.author
+         WHERE r.id = ? ORDER BY t.id LIMIT 1`,
+      )
+      .get(recordId);
+    return row ? Tombstone.parse(JSON.parse(row.json as string)).reason : undefined;
+  }
+
+  // --- sent log ------------------------------------------------------------------------
+
+  logSent(entry: Omit<SentEntry, 'sentAt'>): void {
+    this.db
+      .prepare('INSERT OR IGNORE INTO sent (id, kind, title, text, sent_at) VALUES (?, ?, ?, ?, ?)')
+      .run(entry.id, entry.kind, entry.title, entry.text, new Date().toISOString());
+  }
+
+  sentLog(): SentEntry[] {
+    return this.db
+      .prepare('SELECT id, kind, title, text, sent_at FROM sent ORDER BY sent_at, rowid')
+      .all()
+      .map((row) => ({
+        id: row.id as string,
+        kind: row.kind as SentEntry['kind'],
+        title: row.title as string,
+        text: row.text as string,
+        sentAt: row.sent_at as string,
+      }));
   }
 
   /** Records taken back by their author. */
