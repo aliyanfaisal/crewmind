@@ -3,7 +3,7 @@
 // Gitleaks' public rules.
 
 /** Bump when a rule changes: every record stores the version that checked it. */
-export const SCANNER_VERSION = '1';
+export const SCANNER_VERSION = '2';
 
 export interface Finding {
   rule: string;
@@ -48,7 +48,7 @@ const RULES: readonly Rule[] = [
     id: 'url-credentials',
     re: /:\/\/[^\s/:@]{0,100}:(?<v>[^\s/@]{3,200})@/dg,
     // Placeholders such as ${DB_PASSWORD}, <password> or "password" are not secrets.
-    accept: (v) => !/^(?:[$<{%*].*|password|pass|secret|token)$/i.test(v),
+    accept: (v) => !/^(?:[$<{%*].*|\[redacted:.*|password|pass|secret|token)$/i.test(v),
   },
   {
     id: 'email',
