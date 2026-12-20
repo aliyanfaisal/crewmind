@@ -1,10 +1,19 @@
-import { ContextRecord, excludePaths, LIMITS, newId, type RecordType } from '@crewmind/core';
+import {
+  ContextRecord,
+  excludePaths,
+  hasReason,
+  LIMITS,
+  MAX_DRAFTS_PER_SESSION,
+  newId,
+  type RecordType,
+} from '@crewmind/core';
 import { CrewmindError } from '../errors.js';
 import { localMemoryHead } from '../git/memory.js';
 import { indexMemory } from '../store/index-memory.js';
 import { memberId, openWorkspace, workingHead } from '../workspace.js';
 import { findNote } from './find.js';
 import { findingsIn } from './review.js';
+import { similarNotes } from './similar.js';
 
 export interface NoteOptions {
   cwd: string;
@@ -15,22 +24,31 @@ export interface NoteOptions {
   files?: string[];
   tags?: string[];
   supersedes?: string;
+  /** Agent session drafting this note. Manual notes have none, and no limit. */
+  session?: string;
 }
 
 const TITLE_DEFAULT_MAX = 80;
 
 /** Creates a draft. It stays on this machine until `crewmind review` approves it. */
-export async function runNote(
-  opts: NoteOptions,
-): Promise<{ record: ContextRecord; excluded: string[]; findings: string[] }> {
+export async function runNote(opts: NoteOptions): Promise<{
+  record: ContextRecord;
+  excluded: string[];
+  findings: string[];
+  similar: ContextRecord[];
+}> {
   const body = opts.text.trim();
   if (body.length < LIMITS.bodyMin) {
     throw new CrewmindError(
       `Notes need at least ${LIMITS.bodyMin} characters, so teammates get the "why", not just the "what".`,
     );
   }
+  if (opts.type === 'decision' && !hasReason(`${opts.title ?? ''} ${body}`)) {
+    throw new CrewmindError('A decision needs its why: add "because …" or "so that …".');
+  }
   const ws = await openWorkspace(opts);
   let record: ContextRecord;
+  let similar: ContextRecord[];
   let excluded: string[];
   try {
     const { head } = await workingHead(ws.repoRoot);
@@ -62,13 +80,23 @@ export async function runNote(
         `Invalid note: ${issue?.path.join('.') || 'note'}: ${issue?.message ?? 'invalid'}`,
       );
     }
-    ws.store.addDraft(parsed.data);
+    const { session } = opts;
     record = parsed.data;
+    ws.store.transaction(() => {
+      if (session !== undefined && ws.store.countSessionDrafts(session) >= MAX_DRAFTS_PER_SESSION) {
+        throw new CrewmindError(
+          `This session already made ${MAX_DRAFTS_PER_SESSION} drafts. Keep only what matters.`,
+        );
+      }
+      ws.store.addDraft(record, { session });
+    });
+    await indexMemory(ws.cache, ws.store, await localMemoryHead(ws.cache));
+    similar = similarNotes(ws.store, record);
   } finally {
     ws.store.close();
   }
   const findings = [...new Set(findingsIn(record).map((f) => f.rule))];
-  return { record, excluded, findings };
+  return { record, excluded, findings, similar };
 }
 
 /** Drafts a replacement for a note, keeping its type, files and tags unless told otherwise. */

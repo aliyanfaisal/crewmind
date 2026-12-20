@@ -100,7 +100,7 @@ export function createProgram(io: ProgramIO = defaultIO()): Command {
   };
 
   const drafted = async (
-    { record, excluded, findings }: Awaited<ReturnType<typeof runNote>>,
+    { record, excluded, findings, similar }: Awaited<ReturnType<typeof runNote>>,
     now?: boolean,
   ) => {
     // These are the user's own arguments, so they are safe to echo back.
@@ -108,6 +108,10 @@ export function createProgram(io: ProgramIO = defaultIO()): Command {
     if (findings.length > 0) {
       io.err(`⚠ Possible secrets or personal data: ${findings.join(', ')}\n`);
     }
+    for (const s of similar.slice(0, 3)) {
+      io.err(`⚠ Similar to ${s.id}: ${clean(s.title)}\n`);
+    }
+    if (similar.length > 0) io.err('  To replace one instead: crewmind supersede <id> "…"\n');
     io.out(`✓ Drafted ${record.type} ${record.id}\n  ${clean(record.title)}\n`);
     if (now) await review({ id: record.id, now });
     else io.out('  Nothing is shared until you approve it: crewmind review\n');

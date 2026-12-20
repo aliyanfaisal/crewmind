@@ -91,6 +91,12 @@ const MIGRATIONS: readonly string[] = [
     sent_at TEXT NOT NULL
   ) STRICT;
   `,
+  // v5 (M3): drafts made per agent session, counted even after they leave the drafts table.
+  `
+  CREATE TABLE sessions (session TEXT PRIMARY KEY, drafts INTEGER NOT NULL) STRICT;
+  INSERT INTO sessions SELECT session, COUNT(*) FROM drafts
+    WHERE session IS NOT NULL GROUP BY session;
+  `,
 ];
 
 export interface OutboxEntry {
@@ -375,11 +381,20 @@ export class Store {
   addDraft(input: ContextRecord, opts: { session?: string } = {}): void {
     const r = ContextRecord.parse(input);
     const now = new Date().toISOString();
-    this.db
-      .prepare(
-        'INSERT INTO drafts (id, json, session, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
-      )
-      .run(r.id, JSON.stringify(r), opts.session ?? null, now, now);
+    this.transaction(() => {
+      this.db
+        .prepare(
+          'INSERT INTO drafts (id, json, session, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+        )
+        .run(r.id, JSON.stringify(r), opts.session ?? null, now, now);
+      if (opts.session === undefined) return;
+      this.db
+        .prepare(
+          `INSERT INTO sessions (session, drafts) VALUES (?, 1)
+           ON CONFLICT(session) DO UPDATE SET drafts = drafts + 1`,
+        )
+        .run(opts.session);
+    });
   }
 
   /** Oldest first, so review follows the order they were drafted. */
@@ -414,9 +429,9 @@ export class Store {
 
   countSessionDrafts(session: string): number {
     const row = this.db
-      .prepare('SELECT COUNT(*) AS n FROM drafts WHERE session = ?')
-      .get(session) as { n: number };
-    return row.n;
+      .prepare('SELECT drafts AS n FROM sessions WHERE session = ?')
+      .get(session) as { n: number } | undefined;
+    return row?.n ?? 0;
   }
 
   /**

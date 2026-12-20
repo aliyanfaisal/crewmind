@@ -64,6 +64,8 @@ crewmind note --type decision --files src/jobs/ --tags queue postgres \
 
 **Excluded paths.** `--files` entries matching `.env*`, `**/*.pem`, `**/*.key` or `secrets/**` are left out of the note, and you are told which. To exclude more, add `"exclude": ["*.tfvars"]` to `.crewmind/config.json`. This applies to `--files` only, not to the note's text.
 
+**Guardrails.** A `decision` must say why ("because …", "so that …"). The check looks for English phrases. If a note reads much like an existing one, you are told its id, so you can supersede it instead. Agent sessions are limited to 5 drafts each.
+
 ### `crewmind review`
 
 Shows each draft exactly as it would be shared, then asks what to do: approve, edit, discard, skip or quit. `--now` sends what you approve without waiting for your code push. It needs an interactive terminal.

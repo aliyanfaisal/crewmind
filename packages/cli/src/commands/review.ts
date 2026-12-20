@@ -1,9 +1,10 @@
 import { appendFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ContextRecord, LIMITS, redact, SCANNER_VERSION, scan } from '@crewmind/core';
+import { ContextRecord, hasReason, LIMITS, redact, SCANNER_VERSION, scan } from '@crewmind/core';
 import { clean, cleanBlock } from '../display.js';
 import { CrewmindError } from '../errors.js';
 import { openWorkspace, workingHead } from '../workspace.js';
+import { similarNotes } from './similar.js';
 import { runSync, type SyncResult } from './sync.js';
 
 export type ReviewAction = 'approve' | 'override' | 'redact' | 'edit' | 'discard' | 'skip' | 'quit';
@@ -55,7 +56,7 @@ export function findingsIn(r: ContextRecord) {
 }
 
 /** Every field that would be shared, then anything the scanner flagged. */
-function render(r: ContextRecord): string {
+function render(r: ContextRecord, similar: readonly ContextRecord[]): string {
   const { id, type, title, body, scanner: _, ...rest } = r;
   const details = Object.entries(rest)
     .filter(([, v]) => !(Array.isArray(v) && v.length === 0))
@@ -63,6 +64,7 @@ function render(r: ContextRecord): string {
   const warnings = findingsIn(r).map(
     (f) => `⚠ ${f.rule} in ${f.field}: ${clean(f.match).slice(0, 80)}`,
   );
+  for (const s of similar) warnings.push(`⚠ Similar to ${s.id}: ${clean(s.title)}`);
   return [`${type} ${id}`, clean(title), ...details, '', cleanBlock(body), '', ...warnings].join(
     '\n',
   );
@@ -102,7 +104,7 @@ export async function runReview(opts: ReviewOptions): Promise<ReviewResult> {
       if (!prompter) break;
       for (;;) {
         const findings = findingsIn(record);
-        prompter.show(render(record));
+        prompter.show(render(record, similarNotes(store, record)));
         const offered: ReviewAction[] = [
           ...(findings.length > 0 ? (['redact', 'override'] as const) : (['approve'] as const)),
           'edit',
@@ -128,6 +130,11 @@ export async function runReview(opts: ReviewOptions): Promise<ReviewResult> {
             : redacted(record);
           if (!next.success) {
             prompter.show(problem(next.error));
+            continue;
+          }
+          const { type, title, body } = next.data;
+          if (type === 'decision' && !hasReason(`${title} ${body}`)) {
+            prompter.show('⚠ Not changed: a decision needs its why ("because …").');
             continue;
           }
           record = next.data;

@@ -1,4 +1,5 @@
 export { CanonicalJsonError, canonicalize } from './canonical-json.js';
+export { findSimilar, hasReason, MAX_DRAFTS_PER_SESSION } from './guardrails.js';
 export { ID_PATTERN, isId, newId } from './ids.js';
 export { DEFAULT_EXCLUDE, excludePaths } from './privacy/exclude.js';
 export { redact } from './privacy/redact.js';
